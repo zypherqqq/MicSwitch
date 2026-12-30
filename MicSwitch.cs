@@ -253,7 +253,8 @@ class Ui {
   protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Left||e.KeyCode==Keys.Right)Set(percent+(e.KeyCode==Keys.Left?-5:5));}
  }
 }
-class App:ApplicationContext {
+partial class App:ApplicationContext {
+ RawShift raw;
  [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
  delegate IntPtr Hook(int code,IntPtr msg,IntPtr data);
  [DllImport("user32.dll",SetLastError=true)]static extern IntPtr SetWindowsHookEx(int type,Hook proc,IntPtr mod,uint thread);
@@ -327,7 +328,8 @@ class App:ApplicationContext {
   if(code==0){
    Keys k=(Keys)Marshal.ReadInt32(data);
    bool down=(msg.ToInt32()&1)==0;
-   if(editing||k==(key&Keys.KeyCode)||binding.alone)Input(k,down);
+   bool handledByRaw=!editing&&raw!=null&&raw.Active&&key==Keys.RShiftKey&&k==Keys.RShiftKey;
+   if(!handledByRaw&&(editing||k==(key&Keys.KeyCode)||binding.alone))Input(k,down);
   }
   return CallNextHookEx(IntPtr.Zero,code,msg,data);
  }
@@ -771,7 +773,8 @@ class App:ApplicationContext {
   main.AutoScaleMode=AutoScaleMode.None;main.ClientSize=new Size(542,752);main.BackColor=Ui.bg;
   main.Font=Ui.F(14);main.ForeColor=Color.White;
   main.SuspendLayout();
-  TextAt("MicSwitch",25,16,245,42,28,true,Color.White);
+  TextAt("MicSwitch",25,16,158,42,28,true,Color.White);
+  TextAt("v"+VersionText,186,21,100,34,15,false,Ui.muted);
   ButtonAt("Скрыть в трей",365,21,151,34,delegate{main.Hide();});
   state=TextAt("",25,80,285,42,21,true,Color.White);
   toggleBtn=ButtonAt("",313,79,203,44,delegate{RefreshState(true);});toggleBtn.fill=Ui.accent;
@@ -817,6 +820,7 @@ class App:ApplicationContext {
   ButtonAt("Сбросить вид",26,698,158,35,delegate{
    badge.ink=Color.FromArgb(255,102,117);iconCheck.Checked=false;badge.custom=null;corner=2;fade.Set(0);slider.Set(100);
   });
+  updateButton=ButtonAt("Проверить обновления",191,698,205,35,delegate{CheckUpdates(true);});
   ButtonAt("Выход",404,698,112,35,ExitThread);
   badge.moved=Save;
   badge.DoubleClick+=delegate{if(badge.Unlocked)Mode(false);};
@@ -850,6 +854,7 @@ class App:ApplicationContext {
    }
   }catch{}
     protect=badge.Protected;
+  raw=new RawShift(delegate(bool down){if(!editing&&key==Keys.RShiftKey)Input(Keys.RShiftKey,down);});
   keyboard=Keyboard;mouse=Mouse;
   kh=SetWindowsHookEx(13,keyboard,GetModuleHandle(null),0);
   mh=SetWindowsHookEx(14,mouse,GetModuleHandle(null),0);
@@ -870,15 +875,21 @@ class App:ApplicationContext {
   badge.StyleBadge(percent);protect=badge.Protected;
   Build();
   if(!background)ShowMain();
+  updateTimer.Tick+=delegate{CheckUpdates(false);};updateTimer.Start();
+  main.BeginInvoke(new Action(delegate{CheckUpdates(false);}));
   poll.Tick+=delegate{if(open.WaitOne(0))ShowMain();RefreshState(false);};poll.Start();
   if(!protect)Info("Windows не подтвердила исключение из захвата. Индикатор скрыт.");
   else if(!registered)Info("Ошибка подключения клавиатуры или мыши.");
  }
  protected override void ExitThreadCore(){
-  quitting=true;poll.Stop();foreach(var p in custom)if(p!=null)p.Close();UnhookWindowsHookEx(kh);UnhookWindowsHookEx(mh);tray.Visible=false;tray.Dispose();badge.Dispose();main.Dispose();base.ExitThreadCore();
+  quitting=true;updateTimer.Stop();raw.Dispose();poll.Stop();foreach(var p in custom)if(p!=null)p.Close();UnhookWindowsHookEx(kh);UnhookWindowsHookEx(mh);tray.Visible=false;tray.Dispose();badge.Dispose();main.Dispose();base.ExitThreadCore();
  }
  [STAThread]static void Main(string[] args){
   SetProcessDPIAware();Application.EnableVisualStyles();background=args.Contains("/tray");
+  int previous;
+  if(args.Length==2&&args[0]=="/updated"&&int.TryParse(args[1],out previous)){
+   try{using(var p=System.Diagnostics.Process.GetProcessById(previous))p.WaitForExit(10000);}catch(ArgumentException){}
+  }
   bool created;
   using(open=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,"Local\\MicSwitchRUOpen",out created)){
    if(!created){if(!background)open.Set();return;}
@@ -887,6 +898,7 @@ class App:ApplicationContext {
   }
  }
 }
+
 
 
 
