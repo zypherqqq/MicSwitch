@@ -343,8 +343,13 @@ partial class App:ApplicationContext {
   return CallNextHookEx(IntPtr.Zero,code,msg,data);
  }
  const string RunPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
- static string RunValue(){return "\""+Application.ExecutablePath+"\" /tray";}
+ static string RunValue(){
+  string file=IsInstalled?(string)Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\"+Preferences,"Original",Application.ExecutablePath):Application.ExecutablePath;
+  if(!File.Exists(file))file=Application.ExecutablePath;
+  return "\""+file+"\" /tray";
+ }
  static bool Startup(){
+  if(AdminMode)return AdminStart;
   using(var r=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunPath))
    return r!=null && string.Equals(r.GetValue("MicSwitch") as string,RunValue(),StringComparison.OrdinalIgnoreCase);
  }
@@ -768,9 +773,9 @@ partial class App:ApplicationContext {
   main.WindowState=FormWindowState.Normal;main.BringToFront();main.Activate();DeviceName();
  }
  void Build(){
-  main.Text="MicSwitch";main.Icon=tray.Icon;main.StartPosition=FormStartPosition.CenterScreen;
+  main.Text=Elevated?"MicSwitch · Администратор":"MicSwitch";main.Icon=tray.Icon;main.StartPosition=FormStartPosition.CenterScreen;
   main.FormBorderStyle=FormBorderStyle.FixedSingle;main.MaximizeBox=false;
-  main.AutoScaleMode=AutoScaleMode.None;main.ClientSize=new Size(542,752);main.BackColor=Ui.bg;
+  main.AutoScaleMode=AutoScaleMode.None;main.ClientSize=new Size(542,794);main.BackColor=Ui.bg;
   main.Font=Ui.F(14);main.ForeColor=Color.White;
   main.SuspendLayout();
   TextAt("MicSwitch",25,16,158,42,28,true,Color.White);
@@ -816,12 +821,14 @@ partial class App:ApplicationContext {
   Ui.Btn games=null;
   games=ButtonAt("Мои игры",357,606,159,36,delegate{GameMenu(games);});
   autoSwitch=Put(new Ui.Switch{Text="Запускать при входе в Windows",Checked=Startup()},26,648,490,36);
-  autoSwitch.CheckedChanged+=delegate{try{SetStartup(autoSwitch.Checked);}catch{Info("Не удалось изменить автозапуск.");}};
-  ButtonAt("Сбросить вид",26,698,158,35,delegate{
+  autoSwitch.CheckedChanged+=delegate{ChangeOptions();};
+  adminSwitch=Put(new Ui.Switch{Text="Запускать от имени администратора",Checked=AdminMode},26,690,490,36);
+  adminSwitch.CheckedChanged+=delegate{ChangeOptions();};
+  ButtonAt("Сбросить вид",26,740,158,35,delegate{
    badge.ink=Color.FromArgb(255,102,117);iconCheck.Checked=false;badge.custom=null;corner=2;fade.Set(0);slider.Set(100);
   });
-  updateButton=ButtonAt("Проверить обновления",191,698,205,35,delegate{CheckUpdates(true);});
-  ButtonAt("Выход",404,698,112,35,ExitThread);
+  updateButton=ButtonAt("Проверить обновления",191,740,205,35,delegate{CheckUpdates(true);});
+  ButtonAt("Выход",404,740,112,35,ExitThread);
   badge.moved=Save;
   badge.DoubleClick+=delegate{if(badge.Unlocked)Mode(false);};
   main.KeyPreview=true;
@@ -830,7 +837,7 @@ partial class App:ApplicationContext {
   main.VisibleChanged+=delegate{if(!main.Visible&&badge.Unlocked)Mode(false);};
   main.Resize+=delegate{if(main.WindowState==FormWindowState.Minimized&&badge.Unlocked)Mode(false);};
   float scale;using(var g=main.CreateGraphics())scale=g.DpiX/96f;
-  scale=Math.Min(scale,(Screen.PrimaryScreen.WorkingArea.Height-70)/752f);
+  scale=Math.Min(scale,(Screen.PrimaryScreen.WorkingArea.Height-70)/794f);
   if(Math.Abs(scale-1)>.01){
    main.Scale(new SizeF(scale,scale));
    foreach(Control c in main.Controls)c.Font=Ui.F(c.Font.Size*scale,c.Font.Bold);
@@ -859,7 +866,7 @@ partial class App:ApplicationContext {
   kh=SetWindowsHookEx(13,keyboard,GetModuleHandle(null),0);
   mh=SetWindowsHookEx(14,mouse,GetModuleHandle(null),0);
   registered=kh!=IntPtr.Zero && mh!=IntPtr.Zero;
-  if(first){Save();SetStartup(true);}
+  if(first){Save();if(!AdminMode)SetStartup(true);}
   var menu=new ContextMenuStrip{Font=new Font("Segoe UI",10)};
   tray.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);tray.ContextMenuStrip=menu;
   menu.Items.Add("Открыть MicSwitch",null,delegate{ShowMain();});
@@ -886,6 +893,7 @@ partial class App:ApplicationContext {
  }
  [STAThread]static void Main(string[] args){
   SetProcessDPIAware();Application.EnableVisualStyles();background=args.Contains("/tray");
+  if(AdminEntry(args))return;
   int previous;
   if(args.Length==2&&args[0]=="/updated"&&int.TryParse(args[1],out previous)){
    try{using(var p=System.Diagnostics.Process.GetProcessById(previous))p.WaitForExit(10000);}catch(ArgumentException){}
@@ -898,6 +906,9 @@ partial class App:ApplicationContext {
   }
  }
 }
+
+
+
 
 
 
