@@ -7,9 +7,9 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.1.0")]
 partial class App {
-    const string VersionText="1.2.0";
+    const string VersionText="1.2.1";
     const string Repo="https://github.com/zypherqqq/MicSwitch";
     const string LatestApi="https://api.github.com/repos/zypherqqq/MicSwitch/releases/latest";
     class Release {
@@ -112,6 +112,7 @@ partial class App {
         }
     }
 }
+
 
 
 

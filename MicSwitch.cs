@@ -81,7 +81,12 @@ class Mic {
 class Badge:Form {
  [DllImport("user32.dll")]static extern bool SetWindowDisplayAffinity(IntPtr h,uint value);
  [DllImport("user32.dll")]static extern bool GetWindowDisplayAffinity(IntPtr h,out uint value);
- public bool Protected {get{uint val;return SetWindowDisplayAffinity(Handle,17)&&GetWindowDisplayAffinity(Handle,out val)&&val==17;}}
+ public bool IsExcluded(){uint val;return GetWindowDisplayAffinity(Handle,out val)&&val==17;}
+ public bool Exclude(){return SetWindowDisplayAffinity(Handle,17)&&IsExcluded();}
+ public void Dismiss(){
+  if(Visible)Hide();
+  if(IsHandleCreated&&IsExcluded()&&!SetWindowDisplayAffinity(Handle,0))RecreateHandle();
+ }
  protected override bool ShowWithoutActivation {get{return true;}}
  protected override CreateParams CreateParams {get{var p=base.CreateParams;p.ExStyle|=0x080000A0;return p;}}
  public Badge(){ink=Color.FromArgb(255,102,117);
@@ -665,7 +670,7 @@ partial class App:ApplicationContext {
  void WriteSettings(){
   Directory.CreateDirectory(Path.GetDirectoryName(config));
   string temp=config+".new";
-  File.WriteAllLines(temp,new[]{((int)key).ToString(),corner.ToString(),sound.ToString(),mic.selected,percent.ToString(),badge.custom.HasValue?badge.custom.Value.X.ToString():"",badge.custom.HasValue?badge.custom.Value.Y.ToString():"",badge.iconOnly.ToString(),badge.ink.ToArgb().ToString(),badge.transparency.ToString(),levels[0].ToString(),levels[1].ToString(),files[0],files[1],hideGames.ToString(),string.Join("|",extraGames),source[0].ToString(),source[1].ToString(),teamFolder});
+  File.WriteAllLines(temp,new[]{((int)key).ToString(),corner.ToString(),sound.ToString(),mic.selected,percent.ToString(),badge.custom.HasValue?badge.custom.Value.X.ToString():"",badge.custom.HasValue?badge.custom.Value.Y.ToString():"",badge.iconOnly.ToString(),badge.ink.ToArgb().ToString(),badge.transparency.ToString(),levels[0].ToString(),levels[1].ToString(),files[0],files[1],hideGames.ToString(),string.Join("|",extraGames),source[0].ToString(),source[1].ToString(),teamFolder,nvidia.ToString()});
   if(File.Exists(config))File.Replace(temp,config,null);else File.Move(temp,config);
  }
  void Info(string message){tray.ShowBalloonTip(3500,"MicSwitch",message,ToolTipIcon.Info);}
@@ -718,7 +723,7 @@ partial class App:ApplicationContext {
  }
  void ApplyStyle(){
   colorBtn.dot=badge.ink;colorBtn.Invalidate();
-  badge.StyleBadge(percent);protect=badge.Protected;
+  badge.StyleBadge(percent);
   previewUntil=DateTime.UtcNow.AddSeconds(2);Save();RefreshState(false);
  }
  Ui.Btn toggleBtn,keyBtn,deviceBtn,moveBtn;
@@ -761,12 +766,44 @@ partial class App:ApplicationContext {
   badge.Unlock(edit);previewUntil=DateTime.MinValue;
   moveBtn.Text=edit?"Готово":"Переместить";
   moveBtn.fill=edit?Ui.accent:Ui.soft;moveBtn.Invalidate();
-  hint.Text=!protect?"Windows не подтвердила защиту захвата.":edit?"Перетащите значок и нажмите «Готово» или Esc.":"Значок появляется при выключенном микрофоне.";
+  moveBtn.Enabled=!nvidia;
+  hint.Text=nvidia?"Режим NVIDIA • при муте значок в трее станет красным.":!protect?"Windows не подтвердила защиту захвата.":edit?"Перетащите значок и нажмите «Готово» или Esc.":"Значок появляется при выключенном микрофоне.";
   RefreshState(false);
  }
+ bool nvidia;
+ Icon normalTray,mutedTray;
+ [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+ static Icon MakeMutedIcon(){
+  using(var bitmap=new Bitmap(32,32))
+  using(var g=Graphics.FromImage(bitmap))
+  using(var pen=new Pen(Color.White,2.5f)){
+   g.SmoothingMode=SmoothingMode.AntiAlias;
+   g.FillEllipse(Brushes.Crimson,0,0,32,32);
+   pen.StartCap=pen.EndCap=LineCap.Round;
+   g.DrawArc(pen,13,5,6,6,180,180);g.DrawLine(pen,19,8,19,13);
+   g.DrawArc(pen,9,7,14,14,52,128);g.DrawLine(pen,16,21,16,25);
+   g.DrawLine(pen,12,25,20,25);g.DrawLine(pen,7,7,25,25);
+   IntPtr h=bitmap.GetHicon();
+   try{using(var icon=Icon.FromHandle(h))return (Icon)icon.Clone();}finally{DestroyIcon(h);}
+  }
+ }
  void DisplayBadge(bool muted){
-  if(protect&&(muted||badge.Unlocked||DateTime.UtcNow<previewUntil)&&!(hideGames&&InGame()))badge.Present(corner);
-  else if(badge.Visible)badge.Hide();
+  var icon=muted?mutedTray:normalTray;
+  if(tray.Icon!=icon)tray.Icon=icon;
+  bool show=!nvidia&&(muted||badge.Unlocked||DateTime.UtcNow<previewUntil)&&!(hideGames&&InGame());
+  if(!show){
+   badge.Dismiss();
+   return;
+  }
+  if(!badge.Visible||!badge.IsExcluded()){
+   protect=badge.Exclude();
+   if(!protect){
+    badge.Dismiss();
+    hint.Text="Windows не подтвердила защиту захвата. Индикатор скрыт.";
+    return;
+   }
+  }
+  badge.Present(corner);
  }
  void ShowMain(){
   if(!main.Visible)main.Show();
@@ -775,7 +812,7 @@ partial class App:ApplicationContext {
  void Build(){
   main.Text=Elevated?"MicSwitch · Администратор":"MicSwitch";main.Icon=tray.Icon;main.StartPosition=FormStartPosition.CenterScreen;
   main.FormBorderStyle=FormBorderStyle.FixedSingle;main.MaximizeBox=false;
-  main.AutoScaleMode=AutoScaleMode.None;main.ClientSize=new Size(542,794);main.BackColor=Ui.bg;
+  main.AutoScaleMode=AutoScaleMode.None;main.ClientSize=new Size(542,836);main.BackColor=Ui.bg;
   main.Font=Ui.F(14);main.ForeColor=Color.White;
   main.SuspendLayout();
   TextAt("MicSwitch",25,16,158,42,28,true,Color.White);
@@ -824,11 +861,13 @@ partial class App:ApplicationContext {
   autoSwitch.CheckedChanged+=delegate{ChangeOptions();};
   adminSwitch=Put(new Ui.Switch{Text="Запускать от имени администратора",Checked=AdminMode},26,690,490,36);
   adminSwitch.CheckedChanged+=delegate{ChangeOptions();};
-  ButtonAt("Сбросить вид",26,740,158,35,delegate{
+  var nv=Put(new Ui.Switch{Text="Режим NVIDIA — индикатор только в трее",Checked=nvidia},26,732,490,36);
+  nv.CheckedChanged+=delegate{nvidia=nv.Checked;protect=true;Mode(false);Save();};
+  ButtonAt("Сбросить вид",26,782,158,35,delegate{
    badge.ink=Color.FromArgb(255,102,117);iconCheck.Checked=false;badge.custom=null;corner=2;fade.Set(0);slider.Set(100);
   });
-  updateButton=ButtonAt("Проверить обновления",191,740,205,35,delegate{CheckUpdates(true);});
-  ButtonAt("Выход",404,740,112,35,ExitThread);
+  updateButton=ButtonAt("Проверить обновления",191,782,205,35,delegate{CheckUpdates(true);});
+  ButtonAt("Выход",404,782,112,35,ExitThread);
   badge.moved=Save;
   badge.DoubleClick+=delegate{if(badge.Unlocked)Mode(false);};
   main.KeyPreview=true;
@@ -837,7 +876,7 @@ partial class App:ApplicationContext {
   main.VisibleChanged+=delegate{if(!main.Visible&&badge.Unlocked)Mode(false);};
   main.Resize+=delegate{if(main.WindowState==FormWindowState.Minimized&&badge.Unlocked)Mode(false);};
   float scale;using(var g=main.CreateGraphics())scale=g.DpiX/96f;
-  scale=Math.Min(scale,(Screen.PrimaryScreen.WorkingArea.Height-70)/794f);
+  scale=Math.Min(scale,(Screen.PrimaryScreen.WorkingArea.Height-70)/836f);
   if(Math.Abs(scale-1)>.01){
    main.Scale(new SizeF(scale,scale));
    foreach(Control c in main.Controls)c.Font=Ui.F(c.Font.Size*scale,c.Font.Bold);
@@ -856,11 +895,12 @@ partial class App:ApplicationContext {
    if(a.Length>=15){
     for(int i=0;i<2;i++){Gain(i,Math.Max(0,Math.Min(100,int.Parse(a[10+i]))));files[i]=a[12+i];source[i]=a.Length>=18?Math.Max(0,Math.Min(2,int.Parse(a[16+i]))):(files[i]==""?0:2);}
     if(a.Length>=19)teamFolder=a[18];
+    if(a.Length>=20)bool.TryParse(a[19],out nvidia);
     hideGames=bool.Parse(a[14]);
     if(a.Length>15)foreach(string n in a[15].Split('|'))if(n!="")extraGames.Add(n);
    }
   }catch{}
-    protect=badge.Protected;
+    protect=true;
   raw=new RawShift(delegate(bool down){if(!editing&&key==Keys.RShiftKey)Input(Keys.RShiftKey,down);});
   keyboard=Keyboard;mouse=Mouse;
   kh=SetWindowsHookEx(13,keyboard,GetModuleHandle(null),0);
@@ -868,7 +908,7 @@ partial class App:ApplicationContext {
   registered=kh!=IntPtr.Zero && mh!=IntPtr.Zero;
   if(first){Save();if(!AdminMode)SetStartup(true);}
   var menu=new ContextMenuStrip{Font=new Font("Segoe UI",10)};
-  tray.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);tray.ContextMenuStrip=menu;
+  normalTray=Icon.ExtractAssociatedIcon(Application.ExecutablePath);mutedTray=MakeMutedIcon();tray.Icon=normalTray;tray.ContextMenuStrip=menu;
   menu.Items.Add("Открыть MicSwitch",null,delegate{ShowMain();});
   menu.Items.Add(status);status.Click+=delegate{RefreshState(true);};
   menu.Items.Add(new ToolStripSeparator());menu.Items.Add("Выход",null,delegate{ExitThread();});
@@ -879,7 +919,7 @@ partial class App:ApplicationContext {
    catch{Info("Не удалось скопировать звук. Сохраните исходный файл.");}
    LoadClip(i);
   }
-  badge.StyleBadge(percent);protect=badge.Protected;
+  badge.StyleBadge(percent);
   Build();
   if(!background)ShowMain();
   updateTimer.Tick+=delegate{CheckUpdates(false);};updateTimer.Start();
@@ -889,7 +929,7 @@ partial class App:ApplicationContext {
   else if(!registered)Info("Ошибка подключения клавиатуры или мыши.");
  }
  protected override void ExitThreadCore(){
-  quitting=true;updateTimer.Stop();raw.Dispose();poll.Stop();foreach(var p in custom)if(p!=null)p.Close();UnhookWindowsHookEx(kh);UnhookWindowsHookEx(mh);tray.Visible=false;tray.Dispose();badge.Dispose();main.Dispose();base.ExitThreadCore();
+  quitting=true;updateTimer.Stop();raw.Dispose();poll.Stop();foreach(var p in custom)if(p!=null)p.Close();UnhookWindowsHookEx(kh);UnhookWindowsHookEx(mh);tray.Visible=false;tray.Dispose();badge.Dispose();main.Dispose();normalTray.Dispose();mutedTray.Dispose();base.ExitThreadCore();
  }
  [STAThread]static void Main(string[] args){
   SetProcessDPIAware();Application.EnableVisualStyles();background=args.Contains("/tray");
@@ -906,6 +946,7 @@ partial class App:ApplicationContext {
   }
  }
 }
+
 
 
 
