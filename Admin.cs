@@ -78,7 +78,26 @@ partial class App {
             return true;
         }
         if(AdminMode&&!IsInstalled&&File.Exists(Installed)){
-            try{StartAdmin(Installed,background?"/tray":"");return true;}
+            try{
+                if(!background&&System.Reflection.AssemblyName.GetAssemblyName(Installed).Version<typeof(App).Assembly.GetName().Version){
+                    if(!Elevated){StartAdmin(Application.ExecutablePath,"/local");return true;}
+                    using(var existing=System.Threading.EventWaitHandle.OpenExisting("Local\\MicSwitchRUOpen")){
+                        existing.Set();
+                        MessageBox.Show("В предыдущей версии нажмите «Выход», затем снова откройте новый файл.","MicSwitch");
+                        return true;
+                    }
+                }
+                StartAdmin(Installed,background?"/tray":"");return true;
+            }catch(System.Threading.WaitHandleCannotBeOpenedException){
+                try{
+                    if(MessageBox.Show("Обновить установленный MicSwitch до "+VersionText+"? Настройки сохранятся.","MicSwitch",MessageBoxButtons.YesNo)!=DialogResult.Yes)return true;
+                    string temp=Path.Combine(Path.GetDirectoryName(Installed),Guid.NewGuid().ToString("N")+".tmp");
+                    File.Copy(Application.ExecutablePath,temp);
+                    File.Replace(temp,Installed,null);
+                    StartAdmin(Installed,"");
+                }catch(Exception ex){MessageBox.Show(ex.Message,"MicSwitch");}
+                return true;
+            }
             catch(System.ComponentModel.Win32Exception){return true;}
         }
         if(AdminMode&&!Elevated){
@@ -111,5 +130,6 @@ partial class App {
         }
     }
 }
+
 
 

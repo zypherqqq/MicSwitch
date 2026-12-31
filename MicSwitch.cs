@@ -222,7 +222,7 @@ class Ui {
    e.Graphics.Clear(bg);
    Round(e.Graphics,hover?ControlPaint.Light(fill,.18f):fill,0,0,Width-1,Height-1,8);
    if(!dot.IsEmpty)using(var brush=new SolidBrush(dot))e.Graphics.FillEllipse(brush,14,Height/2-8,16,16);
-   TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,Enabled?ForeColor:muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+   TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,Enabled?ForeColor:muted,TextFormatFlags.HorizontalCenter|(Text.Contains("\n")?TextFormatFlags.WordBreak:TextFormatFlags.SingleLine)|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
    if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-4,-4));
   }
  }
@@ -670,7 +670,7 @@ partial class App:ApplicationContext {
  void WriteSettings(){
   Directory.CreateDirectory(Path.GetDirectoryName(config));
   string temp=config+".new";
-  File.WriteAllLines(temp,new[]{((int)key).ToString(),corner.ToString(),sound.ToString(),mic.selected,percent.ToString(),badge.custom.HasValue?badge.custom.Value.X.ToString():"",badge.custom.HasValue?badge.custom.Value.Y.ToString():"",badge.iconOnly.ToString(),badge.ink.ToArgb().ToString(),badge.transparency.ToString(),levels[0].ToString(),levels[1].ToString(),files[0],files[1],hideGames.ToString(),string.Join("|",extraGames),source[0].ToString(),source[1].ToString(),teamFolder,nvidia.ToString()});
+  File.WriteAllLines(temp,new[]{((int)key).ToString(),corner.ToString(),sound.ToString(),mic.selected,percent.ToString(),badge.custom.HasValue?badge.custom.Value.X.ToString():"",badge.custom.HasValue?badge.custom.Value.Y.ToString():"",badge.iconOnly.ToString(),badge.ink.ToArgb().ToString(),badge.transparency.ToString(),levels[0].ToString(),levels[1].ToString(),files[0],files[1],hideGames.ToString(),string.Join("|",extraGames),source[0].ToString(),source[1].ToString(),teamFolder,(indicator==IndicatorMode.Tray).ToString(),indicator.ToString()});
   if(File.Exists(config))File.Replace(temp,config,null);else File.Move(temp,config);
  }
  void Info(string message){tray.ShowBalloonTip(3500,"MicSwitch",message,ToolTipIcon.Info);}
@@ -766,11 +766,28 @@ partial class App:ApplicationContext {
   badge.Unlock(edit);previewUntil=DateTime.MinValue;
   moveBtn.Text=edit?"Готово":"Переместить";
   moveBtn.fill=edit?Ui.accent:Ui.soft;moveBtn.Invalidate();
-  moveBtn.Enabled=!nvidia;
-  hint.Text=nvidia?"Режим NVIDIA • при муте значок в трее станет красным.":!protect?"Windows не подтвердила защиту захвата.":edit?"Перетащите значок и нажмите «Готово» или Esc.":"Значок появляется при выключенном микрофоне.";
+  moveBtn.Enabled=indicator!=IndicatorMode.Tray;
+  hint.Text=indicator==IndicatorMode.Tray?"При муте значок в трее станет красным.":!protect?"Windows не подтвердила защиту захвата.":edit?"Перетащите значок и нажмите «Готово» или Esc.":indicator==IndicatorMode.Nvidia?"Значок поверх окон может попасть в запись экрана.":"В этом режиме запись экрана через NVIDIA может не работать.";
   RefreshState(false);
  }
- bool nvidia;
+ enum IndicatorMode { OBS, Nvidia, Tray }
+ IndicatorMode indicator;
+ Ui.Btn[] modes=new Ui.Btn[3];
+ void SelectIndicator(IndicatorMode next,bool save){
+  badge.Dismiss();
+  indicator=next;
+  protect=true;
+  for(int i=0;i<modes.Length;i++){
+   modes[i].fill=i==(int)next?Ui.accent:Ui.soft;
+   modes[i].Invalidate();
+  }
+  Mode(false);
+  if(save){
+   Save();
+   if(next!=IndicatorMode.Tray){previewUntil=DateTime.UtcNow.AddSeconds(2);RefreshState(false);}
+  }
+ }
+
  Icon normalTray,mutedTray;
  [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
  static Icon MakeMutedIcon(){
@@ -790,12 +807,13 @@ partial class App:ApplicationContext {
  void DisplayBadge(bool muted){
   var icon=muted?mutedTray:normalTray;
   if(tray.Icon!=icon)tray.Icon=icon;
-  bool show=!nvidia&&(muted||badge.Unlocked||DateTime.UtcNow<previewUntil)&&!(hideGames&&InGame());
+  bool show=indicator!=IndicatorMode.Tray&&(muted||badge.Unlocked||DateTime.UtcNow<previewUntil)&&!(hideGames&&InGame());
   if(!show){
    badge.Dismiss();
    return;
   }
-  if(!badge.Visible||!badge.IsExcluded()){
+  if(indicator==IndicatorMode.Nvidia&&badge.IsExcluded())badge.Dismiss();
+  if(indicator==IndicatorMode.OBS&&(!badge.Visible||!badge.IsExcluded())){
    protect=badge.Exclude();
    if(!protect){
     badge.Dismiss();
@@ -812,7 +830,7 @@ partial class App:ApplicationContext {
  void Build(){
   main.Text=Elevated?"MicSwitch · Администратор":"MicSwitch";main.Icon=tray.Icon;main.StartPosition=FormStartPosition.CenterScreen;
   main.FormBorderStyle=FormBorderStyle.FixedSingle;main.MaximizeBox=false;
-  main.AutoScaleMode=AutoScaleMode.None;main.ClientSize=new Size(542,836);main.BackColor=Ui.bg;
+  main.AutoScaleMode=AutoScaleMode.None;main.ClientSize=new Size(542,794);main.BackColor=Ui.bg;
   main.Font=Ui.F(14);main.ForeColor=Color.White;
   main.SuspendLayout();
   TextAt("MicSwitch",25,16,158,42,28,true,Color.White);
@@ -826,8 +844,8 @@ partial class App:ApplicationContext {
   TextAt("Горячая клавиша",25,226,245,40,15,false,Color.White);
   keyBtn=ButtonAt(LabelKey(),280,226,236,40,Edit);
   Put(new Panel{BackColor=Ui.soft},26,286,490,1);
-  TextAt("Индикатор мута",25,302,320,34,20,true,Color.White);
-  hint=TextAt("",25,336,492,26,14,false,Ui.muted);
+
+  hint=TextAt("",25,343,492,24,14,false,Ui.muted);
   TextAt("Размер",25,366,140,36,15,false,Color.White);
   slider=Put(new Ui.Slider{percent=percent},166,366,269,36);
   percentLabel=TextAt(percent+" %",448,366,75,36,15,true,Color.White);
@@ -861,13 +879,15 @@ partial class App:ApplicationContext {
   autoSwitch.CheckedChanged+=delegate{ChangeOptions();};
   adminSwitch=Put(new Ui.Switch{Text="Запускать от имени администратора",Checked=AdminMode},26,690,490,36);
   adminSwitch.CheckedChanged+=delegate{ChangeOptions();};
-  var nv=Put(new Ui.Switch{Text="Режим NVIDIA — индикатор только в трее",Checked=nvidia},26,732,490,36);
-  nv.CheckedChanged+=delegate{nvidia=nv.Checked;protect=true;Mode(false);Save();};
-  ButtonAt("Сбросить вид",26,782,158,35,delegate{
+
+  modes[0]=ButtonAt("Скрывать на\nзаписи экрана",26,294,158,48,delegate{SelectIndicator(IndicatorMode.OBS,true);});
+  modes[1]=ButtonAt("Не скрывать на\nзаписи экрана",190,294,164,48,delegate{SelectIndicator(IndicatorMode.Nvidia,true);});
+  modes[2]=ButtonAt("Показывать только\nв трее",360,294,156,48,delegate{SelectIndicator(IndicatorMode.Tray,true);});
+  ButtonAt("Сбросить вид",26,740,158,35,delegate{
    badge.ink=Color.FromArgb(255,102,117);iconCheck.Checked=false;badge.custom=null;corner=2;fade.Set(0);slider.Set(100);
   });
-  updateButton=ButtonAt("Проверить обновления",191,782,205,35,delegate{CheckUpdates(true);});
-  ButtonAt("Выход",404,782,112,35,ExitThread);
+  updateButton=ButtonAt("Проверить обновления",191,740,205,35,delegate{CheckUpdates(true);});
+  ButtonAt("Выход",404,740,112,35,ExitThread);
   badge.moved=Save;
   badge.DoubleClick+=delegate{if(badge.Unlocked)Mode(false);};
   main.KeyPreview=true;
@@ -876,14 +896,14 @@ partial class App:ApplicationContext {
   main.VisibleChanged+=delegate{if(!main.Visible&&badge.Unlocked)Mode(false);};
   main.Resize+=delegate{if(main.WindowState==FormWindowState.Minimized&&badge.Unlocked)Mode(false);};
   float scale;using(var g=main.CreateGraphics())scale=g.DpiX/96f;
-  scale=Math.Min(scale,(Screen.PrimaryScreen.WorkingArea.Height-70)/836f);
+  scale=Math.Min(scale,(Screen.PrimaryScreen.WorkingArea.Height-70)/794f);
   if(Math.Abs(scale-1)>.01){
    main.Scale(new SizeF(scale,scale));
    foreach(Control c in main.Controls)c.Font=Ui.F(c.Font.Size*scale,c.Font.Bold);
   }
   main.ResumeLayout();int dark=1;DwmSetWindowAttribute(main.Handle,20,ref dark,4);
   var area=Screen.PrimaryScreen.WorkingArea;main.StartPosition=FormStartPosition.Manual;main.Location=new Point(area.Left+(area.Width-main.Width)/2,area.Top+(area.Height-main.Height)/2);
-  DeviceName();Mode(false);
+  DeviceName();SelectIndicator(indicator,false);
  }
 
  public App(){
@@ -895,7 +915,8 @@ partial class App:ApplicationContext {
    if(a.Length>=15){
     for(int i=0;i<2;i++){Gain(i,Math.Max(0,Math.Min(100,int.Parse(a[10+i]))));files[i]=a[12+i];source[i]=a.Length>=18?Math.Max(0,Math.Min(2,int.Parse(a[16+i]))):(files[i]==""?0:2);}
     if(a.Length>=19)teamFolder=a[18];
-    if(a.Length>=20)bool.TryParse(a[19],out nvidia);
+    indicator=a.Length>=20&&a[19]=="True"?IndicatorMode.Tray:IndicatorMode.OBS;
+    if(a.Length>=21&&a[20]=="Nvidia")indicator=IndicatorMode.Nvidia;
     hideGames=bool.Parse(a[14]);
     if(a.Length>15)foreach(string n in a[15].Split('|'))if(n!="")extraGames.Add(n);
    }
@@ -946,6 +967,8 @@ partial class App:ApplicationContext {
   }
  }
 }
+
+
 
 
 
